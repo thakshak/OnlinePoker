@@ -9,11 +9,54 @@
   let roomCode = rawRoom.length === 4 ? rawRoom : "";
   let isSpectator = params.get("spectator") === "1";
 
-  let playerId = localStorage.getItem("holdem_player_id");
+  const newPlayerId = () => "p_" + Math.random().toString(36).slice(2, 10);
+
+  // One player id per tab. The browser's saved id is reused (so a refresh or a
+  // reopened link rejoins the same seat), unless another open tab is already
+  // using it. Two tabs sharing one id was how a client could end up never
+  // receiving its own updates: the host treated both tabs as the same player.
+  const TAB_ID = Math.random().toString(36).slice(2);
+  const ID_LOCK_KEY = "holdem_player_id_lock";
+  const ID_LOCK_STALE_MS = 6000;
+  let playerId = sessionStorage.getItem("holdem_tab_player_id");
   if (!playerId) {
-    playerId = "p_" + Math.random().toString(36).slice(2, 10);
-    localStorage.setItem("holdem_player_id", playerId);
+    let saved = localStorage.getItem("holdem_player_id");
+    if (!saved) {
+      saved = newPlayerId();
+      localStorage.setItem("holdem_player_id", saved);
+    }
+    let lock = null;
+    try {
+      lock = JSON.parse(localStorage.getItem(ID_LOCK_KEY) || "null");
+    } catch {
+      lock = null;
+    }
+    const lockedByOtherTab = lock && lock.id === saved && Date.now() - lock.at < ID_LOCK_STALE_MS;
+    playerId = lockedByOtherTab ? newPlayerId() : saved;
+    sessionStorage.setItem("holdem_tab_player_id", playerId);
   }
+  const claimIdLock = () => {
+    let lock = null;
+    try {
+      lock = JSON.parse(localStorage.getItem(ID_LOCK_KEY) || "null");
+    } catch {
+      lock = null;
+    }
+    // Only the tab using the browser's saved id holds the lock; tabs with their own fresh id leave it alone.
+    if (playerId !== localStorage.getItem("holdem_player_id")) return;
+    const free = !lock || lock.tab === TAB_ID || lock.id !== playerId || Date.now() - lock.at >= ID_LOCK_STALE_MS;
+    if (free) localStorage.setItem(ID_LOCK_KEY, JSON.stringify({ id: playerId, tab: TAB_ID, at: Date.now() }));
+  };
+  claimIdLock();
+  setInterval(claimIdLock, 2000);
+  window.addEventListener("pagehide", () => {
+    try {
+      const lock = JSON.parse(localStorage.getItem(ID_LOCK_KEY) || "null");
+      if (lock && lock.tab === TAB_ID) localStorage.removeItem(ID_LOCK_KEY);
+    } catch {
+      /* ignore */
+    }
+  });
   let displayName =
     params.get("name") || localStorage.getItem("holdem_name") || `Player-${playerId.slice(2, 6).toUpperCase()}`;
 
@@ -139,12 +182,15 @@
     if (!wasm || !isHostNode || !roomCode) return;
     if (wasm.wasm_export_state() === 0) {
       localStorage.setItem("holdem_host_room", roomCode);
+      localStorage.setItem("holdem_host_owner", playerId);
       localStorage.setItem("holdem_host_snapshot", readWasmOut());
     }
   }
 
   function loadHostSnapshot(code) {
-    if (localStorage.getItem("holdem_host_room") === code) {
+    // Only the host's own player id may restore the table. Otherwise a second tab
+    // opened in the host's browser would become a second host for the same room.
+    if (localStorage.getItem("holdem_host_room") === code && localStorage.getItem("holdem_host_owner") === playerId) {
       return localStorage.getItem("holdem_host_snapshot");
     }
     return null;
@@ -403,7 +449,14 @@
 
   function requestResync() {
     if (isHostNode || !roomCode) return;
-    const payload = isSpectator ? { type: "sync_request", spectator: true } : { type: "sync_request", from: playerId };
+    // Until the first state arrives we are not seated yet, so ask to join again
+    // (joining is idempotent). A bare sync_request from an unknown player would
+    // get us bounced back to the start screen.
+    const payload = isSpectator
+      ? { type: "sync_request", spectator: true }
+      : currentView
+      ? { type: "sync_request", from: playerId }
+      : { type: "join", player_id: playerId, display_name: displayName };
     if (hostTransport === "bc" && bc) {
       bc.postMessage(payload);
     } else if (mqttClient && mqttClient.connected) {
@@ -537,13 +590,14 @@
       onGuestMessage(msg, "mqtt");
     });
     mqttClient.on("error", (err) => showToast(`Network error: ${err.message || err}`));
+    mqttClient.on("offline", () => showToast("Connection lost. Reconnecting..."));
   }
 
   function startGuestSyncTimer() {
     // Fallback: resync if nothing arrived for a while.
     clearInterval(guestSyncTimer);
     guestSyncTimer = setInterval(() => {
-      if (currentView && Date.now() - lastSyncAt >= 5000) requestResync();
+      if (!currentView || Date.now() - lastSyncAt >= 5000) requestResync();
     }, 5000);
   }
 
