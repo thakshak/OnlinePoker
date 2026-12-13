@@ -11,8 +11,9 @@ A serverless multiplayer **No-Limit Texas Hold'em** game for 2–9 players, buil
 4. On your turn: **Fold**, **Check/Call**, or **Raise** with the slider or the Min / ½ Pot / Pot / All-in presets. Keyboard: `F` fold, `C` check/call, `R` raise.
 5. The next hand is dealt automatically 7 seconds after each hand (the host can deal sooner). Busted players can rebuy if the host allows it.
 6. When a hand ends, a popup in the middle of the screen says who won and with what (for example "Alice wins 240 with a Straight (Nine high)"), and every seat shows its chip change (+/-) for that hand.
-7. When the game ends (one player has all the chips, or the host picks **End game & show stats** from the menu), everyone sees the **final stats**: standings with net result, hands won, showdowns won, VPIP/PFR, biggest pot, peak stack and best hand per player; highlight tiles (winner, biggest pot, best hand shown, most hands won); and a chip-count-by-hand chart.
-8. Anyone can also **Watch** a table as a spectator (no hole cards shown), e.g. on a TV.
+7. The host can press **End game** in the top bar at any time to quit the game for everyone and go back to the players screen, where players can be added (invite link) or removed before starting again. Chip counts reset and no stats are shown.
+8. When the game ends (one player has all the chips, or the host picks **End game & show stats** from the menu), everyone sees the **final stats**: standings with net result, hands won, showdowns won, VPIP/PFR, biggest pot, peak stack and best hand per player; highlight tiles (winner, biggest pot, best hand shown, most hands won); and a chip-count-by-hand chart.
+9. Anyone can also **Watch** a table as a spectator (no hole cards shown), e.g. on a TV.
 
 The host's browser runs the game, so **keep the host's tab open**. If the host refreshes, the table is restored from a local snapshot.
 

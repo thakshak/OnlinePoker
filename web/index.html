@@ -25,6 +25,7 @@
       <span id="name-label" class="name-label"></span>
       <button id="log-btn" class="btn btn-ghost btn-sm" type="button" title="Hand history">Log</button>
       <button id="help-btn" class="btn btn-ghost btn-sm" type="button" title="Hand rankings">?</button>
+      <button id="end-game-btn" class="btn btn-danger btn-sm hidden" type="button" title="Quit this game and go back to the players screen">End game</button>
       <button id="menu-btn" class="btn btn-ghost btn-sm hidden" type="button" title="Table menu">&#9776;</button>
     </div>
   </header>
@@ -71,7 +72,7 @@
   <div id="win-popup" class="win-popup hidden" role="status" aria-live="polite"></div>
 
   <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
-  <script src="./app.js?v=2"></script>
+  <script src="./app.js?v=3"></script>
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("./sw.js").catch(() => {});

@@ -97,6 +97,7 @@
   const nameLabel = $("name-label");
   const copyLinkBtn = $("copy-link-btn");
   const menuBtn = $("menu-btn");
+  const endGameBtn = $("end-game-btn");
   const toastBanner = $("toast-banner");
 
   function updateHeader() {
@@ -104,6 +105,7 @@
     nameLabel.textContent = isSpectator ? "Spectator" : displayName;
     copyLinkBtn.classList.toggle("hidden", !roomCode);
     menuBtn.classList.toggle("hidden", !currentView || isSpectator);
+    endGameBtn.classList.toggle("hidden", !currentView || isSpectator || !currentView.is_host || currentView.phase === "lobby");
   }
   updateHeader();
 
@@ -691,6 +693,14 @@
     renderLog();
   });
   $("close-log-btn").addEventListener("click", () => $("log-panel").classList.add("hidden"));
+  function quitToPlayers() {
+    if (window.confirm("End this game for everyone and go back to the players screen? Chip counts are reset and no stats are shown.")) {
+      sendCmd({ type: "reset_game" });
+      $("menu-modal").classList.add("hidden");
+    }
+  }
+  endGameBtn.addEventListener("click", quitToPlayers);
+
   menuBtn.addEventListener("click", () => {
     renderMenu();
     $("menu-modal").classList.remove("hidden");
@@ -718,7 +728,7 @@
       if (v.phase === "betting" || v.phase === "hand_complete") {
         html += `<button id="menu-finish-btn" class="btn btn-gold" type="button">End game &amp; show stats</button>`;
       }
-      html += `<button id="menu-end-btn" class="btn btn-danger" type="button">Back to lobby (no stats)</button>`;
+      if (v.phase !== "lobby") html += `<button id="menu-end-btn" class="btn btn-danger" type="button">End game (back to players, no stats)</button>`;
     } else {
       html += `<button id="menu-leave-btn" class="btn btn-danger" type="button">Leave table</button>`;
     }
@@ -748,12 +758,7 @@
         $("menu-modal").classList.add("hidden");
       }
     });
-    $("menu-end-btn")?.addEventListener("click", () => {
-      if (window.confirm("End the game and return everyone to the lobby? Chip counts reset.")) {
-        sendCmd({ type: "reset_game" });
-        $("menu-modal").classList.add("hidden");
-      }
-    });
+    $("menu-end-btn")?.addEventListener("click", quitToPlayers);
     $("menu-leave-btn")?.addEventListener("click", () => {
       if (window.confirm("Leave this table?")) {
         sendCmd({ type: "leave" });
