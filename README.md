@@ -1,6 +1,6 @@
 # OnlinePoker: Texas Hold'em
 
-A serverless multiplayer **No-Limit Texas Hold'em** game for 2–9 players, built with a **Rust (WebAssembly)** engine and **MQTT over WSS / BroadcastChannel** networking. Same architecture as [Court of Disguises](https://github.com/thakshak/CourtOfDisguisesKingdomOfMatsya).
+A serverless multiplayer **No-Limit Texas Hold'em** game for 2–9 players, built with a **Rust (WebAssembly)** engine and **MQTT over WSS / BroadcastChannel** networking.
 
 **Live game (once GitHub Pages is on):** https://thakshak.github.io/OnlinePoker/
 
@@ -10,7 +10,7 @@ A serverless multiplayer **No-Limit Texas Hold'em** game for 2–9 players, buil
 3. In the lobby the host can set the starting stack, blinds, turn timer and rebuys, then clicks **Start game**.
 4. On your turn: **Fold**, **Check/Call**, or **Raise** with the slider or the Min / ½ Pot / Pot / All-in presets. Keyboard: `F` fold, `C` check/call, `R` raise.
 5. The next hand is dealt automatically 7 seconds after each hand (the host can deal sooner). Busted players can rebuy if the host allows it.
-6. After each hand every seat shows its chip change (+/-) for that hand.
+6. When a hand ends, a popup in the middle of the screen says who won and with what (for example "Alice wins 240 with a Straight (Nine high)"), and every seat shows its chip change (+/-) for that hand.
 7. When the game ends (one player has all the chips, or the host picks **End game & show stats** from the menu), everyone sees the **final stats**: standings with net result, hands won, showdowns won, VPIP/PFR, biggest pot, peak stack and best hand per player; highlight tiles (winner, biggest pot, best hand shown, most hands won); and a chip-count-by-hand chart.
 8. Anyone can also **Watch** a table as a spectator (no hole cards shown), e.g. on a TV.
 

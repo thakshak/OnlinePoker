@@ -433,6 +433,65 @@
     }
     updateHeader();
     render();
+    maybeShowWinPopup(view);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Hand winner popup
+  // ---------------------------------------------------------------------------
+  let lastPopupHand = null;
+  let winPopupTimer = null;
+  const winPopup = $("win-popup");
+  winPopup.addEventListener("click", () => winPopup.classList.add("hidden"));
+
+  // "Straight, Nine high" -> "a Straight (Nine high)"; "Pair of Kings" -> "a Pair of Kings".
+  function handPhrase(desc) {
+    if (!desc) return "";
+    const [cat, ...rest] = desc.split(", ");
+    const detail = rest.join(", ");
+    const article = /^(Straight|Flush|Full House|Pair|Royal Flush)/.test(cat) ? "a " : "";
+    return `${article}${cat}${detail ? ` (${detail})` : ""}`;
+  }
+
+  function maybeShowWinPopup(view) {
+    const r = view.last_result;
+    if (view.phase !== "hand_complete" || !r || !r.pots.length) return;
+    if (lastPopupHand === `${view.room_code}#${r.hand_number}`) return;
+    lastPopupHand = `${view.room_code}#${r.hand_number}`;
+
+    const nameOf = (id) => {
+      const seat = view.seats.find((s) => s.id === id);
+      return seat ? (seat.is_you ? "You" : seat.name) : "?";
+    };
+    const youWon = r.pots.some((p) => p.winners.includes(view.you_id));
+    const lines = r.pots.map((pot, i) => {
+      const names = pot.winners.map(nameOf);
+      const who = names.length > 1 ? names.join(" & ") : names[0];
+      const solo = names.length === 1;
+      const verb = names.length > 1 ? "split" : who === "You" ? "win" : "wins";
+      const potLabel = r.pots.length > 1 ? (i === 0 ? " the main pot" : ` side pot ${i}`) : " the pot";
+      const how = r.showdown ? ` with ${handPhrase(pot.hand)}` : "";
+      return { who, text: `${verb}${potLabel} of ${chips(pot.amount)}${how}`, solo };
+    });
+    const main = lines[0];
+    const winnerId = r.pots[0].winners[0];
+    const shown = r.shown.find((h) => h.player_id === winnerId);
+    const cards = r.showdown && shown && r.pots[0].winners.length === 1 ? miniCards(shown.best_five) : "";
+
+    winPopup.innerHTML = `
+      <div class="win-card ${youWon ? "you-won" : ""}">
+        <div class="win-title">${escapeHtml(main.who)}</div>
+        <div class="win-text">${escapeHtml(main.text)}</div>
+        ${r.showdown ? "" : `<div class="win-sub">Everyone else folded</div>`}
+        ${cards ? `<div class="win-cards">${cards}</div>` : ""}
+        ${lines
+          .slice(1)
+          .map((l) => `<div class="win-sub">${escapeHtml(l.who)} ${escapeHtml(l.text)}</div>`)
+          .join("")}
+      </div>`;
+    winPopup.classList.remove("hidden");
+    clearTimeout(winPopupTimer);
+    winPopupTimer = setTimeout(() => winPopup.classList.add("hidden"), 4500);
   }
 
   function sendCmd(cmd) {
@@ -487,6 +546,7 @@
     mqttClient = null;
     bc = null;
     currentView = null;
+    winPopup.classList.add("hidden");
     hostTransport = null;
     isHostNode = false;
     isSpectator = false;

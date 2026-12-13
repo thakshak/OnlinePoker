@@ -401,3 +401,34 @@ input:focus { outline: 2px solid var(--gold); outline-offset: 1px; }
 .tip-row { display: flex; align-items: center; gap: 4px; }
 .tip-name { flex: 1; }
 .tip-val { font-variant-numeric: tabular-nums; font-weight: 700; }
+
+/* ---------- Hand winner popup ---------- */
+.win-popup {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 35;
+  pointer-events: none;
+}
+.win-card {
+  pointer-events: auto;
+  cursor: pointer;
+  background: rgba(8, 20, 14, 0.94);
+  border: 2px solid var(--gold);
+  border-radius: 18px;
+  padding: 18px 28px;
+  text-align: center;
+  max-width: min(460px, calc(100vw - 32px));
+  box-shadow: 0 0 0 6px rgba(216, 176, 74, 0.15), 0 20px 50px rgba(0, 0, 0, 0.6);
+  animation: win-pop 0.35s cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+.win-card.you-won { border-color: #4ade80; box-shadow: 0 0 0 6px rgba(74, 222, 128, 0.18), 0 20px 50px rgba(0, 0, 0, 0.6); }
+.win-title { font-size: 1.8rem; font-weight: 800; color: var(--gold-2); }
+.win-card.you-won .win-title { color: #4ade80; }
+.win-text { font-size: 1.1rem; font-weight: 600; margin-top: 4px; }
+.win-sub { color: var(--muted); font-size: 0.9rem; margin-top: 6px; }
+.win-cards { margin-top: 10px; }
+.win-cards .mini-card { font-size: 1rem; padding: 1px 5px; }
+@keyframes win-pop { from { transform: scale(0.7); opacity: 0; } to { transform: none; opacity: 1; } }
