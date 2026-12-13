@@ -224,10 +224,10 @@
     if (res.ok) {
       guestTransports.set(pid, transport);
       broadcastAllViews();
-    } else {
-      guestTransports.set(pid, transport);
-      sendToGuest(pid, { type: "kicked", message: res.out });
-      guestTransports.delete(pid);
+    } else if (transport === "bc") {
+      bc.postMessage({ to: pid, type: "error", message: res.out });
+    } else if (mqttClient && mqttClient.connected) {
+      mqttClient.publish(topicToPlayer(roomCode, pid), JSON.stringify({ type: "error", message: res.out }), { qos: 1 });
     }
   }
 
@@ -249,7 +249,7 @@
   function handleHostInbound(msg, transport) {
     if (!msg || typeof msg !== "object") return;
     if (msg.type === "sync_request") {
-      if (msg.from) guestTransports.set(msg.from, transport);
+      if (msg.from && transport === "mqtt") guestTransports.set(msg.from, transport);
       handleSyncRequest(msg);
     } else if (msg.type === "join") {
       handleJoin(msg.player_id, msg.display_name, transport);
@@ -506,7 +506,7 @@
       const statusEl = $("join-status-text");
       if (statusEl) statusEl.textContent = `Connecting to table ${roomCode} (attempt ${attempts})...`;
       mqttClient.publish(topicHost(roomCode), JSON.stringify(joinPayload), { qos: 1 });
-      if (attempts < 6) {
+      if (attempts < 5) {
         guestJoinTimer = setTimeout(sendMqttJoin, 2500);
       } else if (statusEl) {
         statusEl.textContent = `No answer from table ${roomCode}. Check the code, and make sure the host's tab is open.`;
@@ -543,7 +543,7 @@
     // Fallback: resync if nothing arrived for a while.
     clearInterval(guestSyncTimer);
     guestSyncTimer = setInterval(() => {
-      if (currentView && Date.now() - lastSyncAt >= 6000) requestResync();
+      if (currentView && Date.now() - lastSyncAt >= 5000) requestResync();
     }, 5000);
   }
 
