@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1f17" />
+  <title>Online Poker: Texas Hold'em</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/png" href="./icon-512.png" />
+  <link rel="apple-touch-icon" href="./icon-512.png" />
+  <link rel="stylesheet" href="./styles.css?v=1" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="./icon-512.png" alt="" class="brand-icon" />
+      <span>Hold'em</span>
+    </div>
+    <div class="room-info">
+      <span class="room-label">Table</span>
+      <span id="room-code-label" class="room-code">----</span>
+      <button id="copy-link-btn" class="btn btn-ghost btn-sm hidden" type="button">Copy invite</button>
+    </div>
+    <div class="top-actions">
+      <span id="name-label" class="name-label"></span>
+      <button id="log-btn" class="btn btn-ghost btn-sm" type="button" title="Hand history">Log</button>
+      <button id="help-btn" class="btn btn-ghost btn-sm" type="button" title="Hand rankings">?</button>
+      <button id="menu-btn" class="btn btn-ghost btn-sm hidden" type="button" title="Table menu">&#9776;</button>
+    </div>
+  </header>
+
+  <main id="main-stage" class="main-stage"></main>
+
+  <aside id="log-panel" class="log-panel hidden">
+    <div class="log-head">
+      <h3>Hand history</h3>
+      <button id="close-log-btn" class="btn btn-ghost btn-sm" type="button">Close</button>
+    </div>
+    <ol id="log-list" class="log-list"></ol>
+  </aside>
+
+  <div id="menu-modal" class="modal hidden">
+    <div class="modal-card">
+      <h2>Table menu</h2>
+      <div id="menu-body" class="menu-body"></div>
+      <button id="close-menu-btn" class="btn btn-secondary" type="button">Close</button>
+    </div>
+  </div>
+
+  <div id="help-modal" class="modal hidden">
+    <div class="modal-card">
+      <h2>Hand rankings</h2>
+      <ol class="rank-list">
+        <li><b>Royal Flush</b> A K Q J 10, same suit</li>
+        <li><b>Straight Flush</b> five in a row, same suit</li>
+        <li><b>Four of a Kind</b> four cards of one rank</li>
+        <li><b>Full House</b> three of a kind plus a pair</li>
+        <li><b>Flush</b> five of the same suit</li>
+        <li><b>Straight</b> five in a row (A-2-3-4-5 counts)</li>
+        <li><b>Three of a Kind</b></li>
+        <li><b>Two Pair</b></li>
+        <li><b>Pair</b></li>
+        <li><b>High Card</b></li>
+      </ol>
+      <p class="muted">No-limit Texas Hold'em. Each player gets two hole cards; make the best five-card hand using any of your cards and the five community cards. The host's browser runs the game, so keep the host's tab open.</p>
+      <button id="close-help-btn" class="btn btn-secondary" type="button">Close</button>
+    </div>
+  </div>
+
+  <div id="toast-banner" class="toast hidden"></div>
+
+  <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
+  <script src="./app.js?v=1"></script>
+  <script>
+    if ("serviceWorker" in navigator) {
+      navigator.serviceWorker.register("./sw.js").catch(() => {});
+    }
+  </script>
+</body>
+</html>
