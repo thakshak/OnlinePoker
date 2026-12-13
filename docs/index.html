@@ -8,7 +8,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" type="image/png" href="./icon-512.png" />
   <link rel="apple-touch-icon" href="./icon-512.png" />
-  <link rel="stylesheet" href="./styles.css?v=2" />
+  <link rel="stylesheet" href="./styles.css?v=3" />
 </head>
 <body>
   <header class="topbar">
@@ -49,20 +49,9 @@
   </div>
 
   <div id="help-modal" class="modal hidden">
-    <div class="modal-card">
+    <div class="modal-card help-card">
       <h2>Hand rankings</h2>
-      <ol class="rank-list">
-        <li><b>Royal Flush</b> A K Q J 10, same suit</li>
-        <li><b>Straight Flush</b> five in a row, same suit</li>
-        <li><b>Four of a Kind</b> four cards of one rank</li>
-        <li><b>Full House</b> three of a kind plus a pair</li>
-        <li><b>Flush</b> five of the same suit</li>
-        <li><b>Straight</b> five in a row (A-2-3-4-5 counts)</li>
-        <li><b>Three of a Kind</b></li>
-        <li><b>Two Pair</b></li>
-        <li><b>Pair</b></li>
-        <li><b>High Card</b></li>
-      </ol>
+      <div id="rank-list" class="rank-list"></div>
       <p class="muted">No-limit Texas Hold'em. Each player gets two hole cards; make the best five-card hand using any of your cards and the five community cards. The host's browser runs the game, so keep the host's tab open.</p>
       <button id="close-help-btn" class="btn btn-secondary" type="button">Close</button>
     </div>
@@ -72,7 +61,7 @@
   <div id="win-popup" class="win-popup hidden" role="status" aria-live="polite"></div>
 
   <script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
-  <script src="./app.js?v=3"></script>
+  <script src="./app.js?v=4"></script>
   <script>
     if ("serviceWorker" in navigator) {
       navigator.serviceWorker.register("./sw.js").catch(() => {});

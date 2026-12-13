@@ -670,7 +670,45 @@
     navigator.clipboard?.writeText(inviteUrl());
     showToast(`Invite link for table ${roomCode} copied.`);
   });
-  $("help-btn").addEventListener("click", () => $("help-modal").classList.remove("hidden"));
+  // Hand rankings with real cards; cards that don't make the hand (kickers) are dimmed.
+  const HAND_RANKINGS = [
+    ["Royal Flush", "A, K, Q, J, 10, all of the same suit", ["As", "Ks", "Qs", "Js", "Ts"], 5],
+    ["Straight Flush", "Five cards in a row, all of the same suit", ["Th", "9h", "8h", "7h", "6h"], 5],
+    ["Four of a Kind", "Four cards of the same rank", ["Qh", "Qs", "Qd", "Qc", "5d"], 4],
+    ["Full House", "Three of a kind plus a pair", ["Ad", "As", "Ah", "7c", "7d"], 5],
+    ["Flush", "Any five cards of the same suit", ["Ad", "Jd", "8d", "5d", "7d"], 5],
+    ["Straight", "Five cards in a row (A-2-3-4-5 counts too)", ["Th", "9s", "8d", "7c", "6s"], 5],
+    ["Three of a Kind", "Three cards of the same rank", ["Qh", "Qs", "Qd", "7c", "6s"], 3],
+    ["Two Pair", "Two different pairs", ["Jh", "Jc", "9d", "9c", "2d"], 4],
+    ["Pair", "Two cards of the same rank", ["Qs", "Qh", "6h", "9c", "2d"], 2],
+    ["High Card", "No combination; the highest card plays", ["Ah", "Qs", "6s", "5d", "Tc"], 1],
+  ];
+
+  function rankCardHtml(code, dim) {
+    const r = code[0] === "T" ? "10" : code[0];
+    const su = code[1];
+    const red = su === "h" || su === "d" ? "red" : "black";
+    return `<div class="rcard ${red} ${dim ? "dim" : ""}"><span class="rc-rank">${r}</span><span class="rc-suit">${SUITS[su]}</span></div>`;
+  }
+
+  const renderRankings = () => {
+    if ($("rank-list").childElementCount) return;
+    $("rank-list").innerHTML = HAND_RANKINGS.map(
+    ([name, desc, cards, used], i) => `
+      <div class="rank-row">
+        <div class="rank-text">
+          <div class="rank-name"><span class="rank-no">${i + 1}</span>${name}</div>
+          <div class="rank-desc">${desc}</div>
+        </div>
+        <div class="rank-cards">${cards.map((c, k) => rankCardHtml(c, k >= used)).join("")}</div>
+      </div>`
+    ).join("");
+  };
+
+  $("help-btn").addEventListener("click", () => {
+    renderRankings();
+    $("help-modal").classList.remove("hidden");
+  });
   $("close-help-btn").addEventListener("click", () => $("help-modal").classList.add("hidden"));
   $("log-btn").addEventListener("click", () => {
     $("log-panel").classList.toggle("hidden");
