@@ -351,3 +351,53 @@ input:focus { outline: 2px solid var(--gold); outline-offset: 1px; }
   .raise-box { min-width: 0; width: 100%; }
   .actions > .btn { flex: 1; min-width: 0; }
 }
+
+/* ---------- Per-hand chip change ---------- */
+.delta { margin-top: 2px; font-size: 0.78rem; font-weight: 800; padding: 0 7px; border-radius: 99px; background: rgba(0, 0, 0, 0.45); }
+.delta.pos { color: #4ade80; }
+.delta.neg { color: #f87171; }
+
+/* ---------- End-of-game stats ---------- */
+.stats-page { display: flex; flex-direction: column; gap: 14px; }
+.stats-hero { text-align: center; }
+.stats-hero h2 { margin: 4px 0; color: var(--gold-2); font-size: 1.6rem; }
+.stats-hero p { margin: 6px 0 0; }
+.trophy { font-size: 2.4rem; }
+.stat-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.stat-tile { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; }
+.tile-label { color: var(--muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.5px; }
+.tile-value { font-size: 1.5rem; font-weight: 800; margin: 4px 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile-value.small-value { font-size: 1.1rem; white-space: normal; }
+.tile-sub { color: var(--muted); font-size: 0.85rem; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.mini-cards { display: inline-flex; gap: 2px; }
+.mini-card { background: #fdfdf8; color: #111; border-radius: 3px; padding: 0 3px; font-size: 0.74rem; font-weight: 800; line-height: 1.35; }
+.mini-card.red { color: #c3262b; }
+
+.table-scroll { overflow-x: auto; }
+.stats-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+.stats-table th, .stats-table td { padding: 8px 10px; border-bottom: 1px solid var(--line); text-align: left; white-space: nowrap; }
+.stats-table th { color: var(--muted); font-weight: 600; font-size: 0.78rem; }
+.stats-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+.stats-table tr.me td { background: rgba(240, 207, 107, 0.08); }
+.stats-table td.pos { color: #4ade80; }
+.stats-table td.neg { color: #f87171; }
+.stats-table .who { font-weight: 700; }
+.swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 7px; vertical-align: middle; }
+.stats-actions { display: flex; justify-content: center; }
+.stats-actions .btn-lg { width: auto; min-width: 220px; }
+
+.chip-chart { position: relative; }
+.chart-svg { width: 100%; height: auto; display: block; }
+.chart-svg .grid { stroke: rgba(255, 255, 255, 0.07); stroke-width: 1; }
+.chart-svg .ref { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 4 4; opacity: 0.7; }
+.chart-svg .tick { fill: var(--muted); font-size: 12px; }
+.chart-svg .end-label { fill: var(--text); font-size: 12px; font-weight: 600; }
+.chart-svg .crosshair { stroke: rgba(255, 255, 255, 0.35); stroke-width: 1; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-top: 8px; font-size: 0.85rem; color: var(--text); }
+.legend-item { display: inline-flex; align-items: center; }
+.ref-swatch { display: inline-block; width: 16px; border-top: 2px dashed var(--muted); margin-right: 7px; }
+.chart-tip { position: absolute; background: #0a1a13; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; font-size: 0.82rem; pointer-events: none; min-width: 150px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5); }
+.tip-head { color: var(--muted); margin-bottom: 4px; }
+.tip-row { display: flex; align-items: center; gap: 4px; }
+.tip-name { flex: 1; }
+.tip-val { font-variant-numeric: tabular-nums; font-weight: 700; }

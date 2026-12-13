@@ -135,6 +135,16 @@ pub struct Player {
     pub shown: bool,
     pub last_action: Option<String>,
     pub rebuys: u32,
+    /// Chips at the start of the current hand (before blinds).
+    #[serde(default)]
+    pub start_chips: u64,
+    /// Chip change in the last finished hand.
+    #[serde(default)]
+    pub last_delta: Option<i64>,
+    #[serde(default)]
+    vpip_hand: bool,
+    #[serde(default)]
+    pfr_hand: bool,
 }
 
 impl Player {
@@ -157,6 +167,10 @@ impl Player {
             shown: false,
             last_action: None,
             rebuys: 0,
+            start_chips: 0,
+            last_delta: None,
+            vpip_hand: false,
+            pfr_hand: false,
         }
     }
 
@@ -194,6 +208,77 @@ pub struct HandResult {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ChipPoint {
+    pub hand: u64,
+    pub chips: u64,
+}
+
+/// Running per-player stats for the current game. Kept even if the player leaves.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PlayerStats {
+    pub id: String,
+    pub name: String,
+    /// Order the player first sat down (stable colour in the chip chart).
+    pub order: usize,
+    pub hands_played: u32,
+    pub hands_won: u32,
+    pub showdowns: u32,
+    pub showdowns_won: u32,
+    /// Hands where the player voluntarily put chips in preflop.
+    pub vpip: u32,
+    /// Hands where the player raised preflop.
+    pub pfr: u32,
+    pub folds: u32,
+    pub all_ins: u32,
+    pub biggest_pot_won: u64,
+    pub total_won: u64,
+    pub best_hand_score: u32,
+    pub best_hand: Option<String>,
+    pub best_hand_cards: Vec<String>,
+    pub rebuys: u32,
+    pub peak_chips: u64,
+    pub chips: u64,
+    pub left: bool,
+    pub chip_history: Vec<ChipPoint>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct PotRecord {
+    pub amount: u64,
+    pub winners: Vec<String>,
+    pub hand_number: u64,
+    pub hand: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct BestHandRecord {
+    pub player: String,
+    pub hand: String,
+    pub cards: Vec<String>,
+    pub hand_number: u64,
+    score: u32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct StatsRow {
+    pub rank: usize,
+    pub net: i64,
+    #[serde(flatten)]
+    pub stats: PlayerStats,
+}
+
+/// End-of-game summary sent to everyone when the game is over.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct GameStats {
+    pub hands_played: u64,
+    pub duration_ms: u64,
+    pub starting_stack: u64,
+    pub biggest_pot: Option<PotRecord>,
+    pub best_hand: Option<BestHandRecord>,
+    pub players: Vec<StatsRow>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct GameEngine {
     pub room_code: String,
     pub host_id: Option<String>,
@@ -220,6 +305,16 @@ pub struct GameEngine {
     pub last_result: Option<HandResult>,
     pub log: Vec<String>,
     pub winner_id: Option<String>,
+    #[serde(default)]
+    pub stats: Vec<PlayerStats>,
+    #[serde(default)]
+    pub biggest_pot: Option<PotRecord>,
+    #[serde(default)]
+    pub best_hand: Option<BestHandRecord>,
+    #[serde(default)]
+    pub game_started_ms: u64,
+    #[serde(default)]
+    pub game_ended_ms: u64,
 }
 
 // ---------------------------------------------------------------------------
@@ -248,6 +343,8 @@ pub struct SeatView {
     /// Visible cards (your own, or revealed at showdown). Empty otherwise.
     pub cards: Vec<String>,
     pub last_action: Option<String>,
+    /// Chip change in the hand that just finished (shown between hands).
+    pub last_delta: Option<i64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -289,6 +386,8 @@ pub struct PlayerView {
     pub last_result: Option<HandResult>,
     pub log: Vec<String>,
     pub winner_id: Option<String>,
+    /// Only present once the game is over.
+    pub game_stats: Option<GameStats>,
 }
 
 fn cards_str(cards: &[Card]) -> Vec<String> {
@@ -335,6 +434,86 @@ impl GameEngine {
             last_result: None,
             log: Vec::new(),
             winner_id: None,
+            stats: Vec::new(),
+            biggest_pot: None,
+            best_hand: None,
+            game_started_ms: 0,
+            game_ended_ms: 0,
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Stats helpers
+    // -----------------------------------------------------------------------
+
+    fn stat_mut(&mut self, id: &str) -> &mut PlayerStats {
+        if let Some(i) = self.stats.iter().position(|s| s.id == id) {
+            return &mut self.stats[i];
+        }
+        let (name, chips) = self
+            .player(id)
+            .map(|p| (p.name.clone(), p.chips))
+            .unwrap_or_else(|| ("?".to_string(), 0));
+        let order = self.stats.len();
+        let first_hand = self.hand_number.saturating_sub(1);
+        self.stats.push(PlayerStats {
+            id: id.to_string(),
+            name,
+            order,
+            hands_played: 0,
+            hands_won: 0,
+            showdowns: 0,
+            showdowns_won: 0,
+            vpip: 0,
+            pfr: 0,
+            folds: 0,
+            all_ins: 0,
+            biggest_pot_won: 0,
+            total_won: 0,
+            best_hand_score: 0,
+            best_hand: None,
+            best_hand_cards: Vec::new(),
+            rebuys: 0,
+            peak_chips: chips,
+            chips,
+            left: false,
+            chip_history: vec![ChipPoint { hand: first_hand, chips }],
+        });
+        self.stats.last_mut().unwrap()
+    }
+
+    fn record_pot(&mut self, amount: u64, winners: Vec<String>, hand: Option<String>) {
+        if self.biggest_pot.as_ref().map_or(true, |b| amount > b.amount) {
+            self.biggest_pot = Some(PotRecord { amount, winners, hand_number: self.hand_number, hand });
+        }
+    }
+
+    pub fn game_stats(&self) -> GameStats {
+        let start = self.settings.starting_stack;
+        let mut rows: Vec<PlayerStats> = self.stats.clone();
+        for r in &mut rows {
+            if let Some(p) = self.player(&r.id) {
+                r.name = p.name.clone();
+                r.chips = p.chips;
+            }
+        }
+        rows.sort_by(|a, b| a.left.cmp(&b.left).then(b.chips.cmp(&a.chips)));
+        let players = rows
+            .into_iter()
+            .enumerate()
+            .map(|(i, s)| StatsRow {
+                rank: i + 1,
+                net: s.chips as i64 - (start * (1 + s.rebuys as u64)) as i64,
+                stats: s,
+            })
+            .collect();
+        GameStats {
+            hands_played: self.hand_number,
+            duration_ms: self.game_ended_ms.saturating_sub(self.game_started_ms),
+            starting_stack: start,
+            biggest_pot: self.biggest_pot.clone(),
+            best_hand: self.best_hand.clone(),
+            players,
         }
     }
 
@@ -485,6 +664,10 @@ impl GameEngine {
     /// Removes a player now, or (mid-hand) folds them and removes them after the hand.
     fn remove_player(&mut self, id: &str) {
         let Some(i) = self.idx(id) else { return };
+        if let Some(st) = self.stats.iter_mut().find(|s| s.id == id) {
+            st.left = true;
+            st.chips = self.players[i].chips;
+        }
         if self.phase == Phase::Betting && self.players[i].dealt_in {
             let was_turn = self.current_id.as_deref() == Some(id);
             let p = &mut self.players[i];
@@ -525,6 +708,15 @@ impl GameEngine {
         self.last_result = None;
         self.winner_id = None;
         self.log.clear();
+        self.stats.clear();
+        self.biggest_pot = None;
+        self.best_hand = None;
+        self.game_started_ms = self.clock_ms;
+        self.game_ended_ms = 0;
+        let ids: Vec<String> = self.players.iter().filter(|p| !p.left).map(|p| p.id.clone()).collect();
+        for id in ids {
+            self.stat_mut(&id);
+        }
         self.push_log(format!(
             "Game started: {} players, blinds {}/{}, stacks {}.",
             n, self.settings.small_blind, self.settings.big_blind, stack
@@ -575,6 +767,8 @@ impl GameEngine {
         p.chips = self.settings.starting_stack;
         p.rebuys += 1;
         let name = p.name.clone();
+        let id = p.id.clone();
+        self.stat_mut(&id).rebuys += 1;
         self.push_log(format!("{name} rebought for {}.", self.settings.starting_stack));
         Ok(())
     }
@@ -639,6 +833,14 @@ impl GameEngine {
             p.hole.clear();
             p.shown = false;
             p.last_action = None;
+            p.last_delta = None;
+            p.start_chips = p.chips;
+            p.vpip_hand = false;
+            p.pfr_hand = false;
+        }
+        let dealt: Vec<String> = self.players.iter().filter(|p| p.dealt_in).map(|p| p.id.clone()).collect();
+        for id in dealt {
+            self.stat_mut(&id).hands_played += 1;
         }
 
         let heads_up = eligible.len() == 2;
@@ -891,6 +1093,29 @@ impl GameEngine {
             }
             Action::AllIn => unreachable!(),
         }
+        let preflop = self.street == Street::Preflop;
+        let became_all_in = self.players[i].all_in && !matches!(action, Action::Fold | Action::Check);
+        let id = self.players[i].id.clone();
+        {
+            let p = &mut self.players[i];
+            if preflop && !auto {
+                match action {
+                    Action::Call if to_call > 0 => p.vpip_hand = true,
+                    Action::Raise { .. } => {
+                        p.vpip_hand = true;
+                        p.pfr_hand = true;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let st = self.stat_mut(&id);
+        if action == Action::Fold {
+            st.folds += 1;
+        }
+        if became_all_in {
+            st.all_ins += 1;
+        }
         self.players[i].acted = true;
         if self.players[i].folded && self.current_id.as_deref() == Some(&self.players[i].id) {
             self.current_id = None;
@@ -979,6 +1204,13 @@ impl GameEngine {
         self.players[w].chips += total;
         let name = self.players[w].name.clone();
         let id = self.players[w].id.clone();
+        {
+            let st = self.stat_mut(&id);
+            st.hands_won += 1;
+            st.total_won += total;
+            st.biggest_pot_won = st.biggest_pot_won.max(total);
+        }
+        self.record_pot(total, vec![name.clone()], None);
         let summary = format!("{name} wins {total} (everyone else folded).");
         self.push_log(summary.clone());
         self.last_result = Some(HandResult {
@@ -1019,6 +1251,7 @@ impl GameEngine {
         levels.dedup();
 
         let dealer = self.dealer_id.as_deref().and_then(|d| self.idx(d)).unwrap_or(0);
+        let mut won = vec![0u64; n];
         let mut pots: Vec<PotResult> = Vec::new();
         let mut prev = 0u64;
         let mut carry = 0u64;
@@ -1055,6 +1288,7 @@ impl GameEngine {
                     0
                 };
                 self.players[w].chips += share + extra;
+                won[w] += share + extra;
             }
             let hand = eval::describe(best);
             // Merge with the previous pot when the same players win with the same hand.
@@ -1072,6 +1306,46 @@ impl GameEngine {
             if let Some(i) = (0..n).find(|&i| self.players[i].active()) {
                 self.players[i].chips += carry;
             }
+        }
+
+        // Stats: showdowns, wins, best hands, biggest pot.
+        let hand_total: u64 = won.iter().sum();
+        let mut top: Option<(u32, usize, [Card; 5])> = None;
+        for i in 0..n {
+            let Some((score, five)) = scores[i] else { continue };
+            if top.map_or(true, |t| score > t.0) {
+                top = Some((score, i, five));
+            }
+            let id = self.players[i].id.clone();
+            let cards_used = cards_str(&five);
+            let won_i = won[i];
+            let st = self.stat_mut(&id);
+            st.showdowns += 1;
+            if score > st.best_hand_score || st.best_hand.is_none() {
+                st.best_hand_score = score;
+                st.best_hand = Some(eval::describe(score));
+                st.best_hand_cards = cards_used;
+            }
+            if won_i > 0 {
+                st.showdowns_won += 1;
+                st.hands_won += 1;
+                st.total_won += won_i;
+                st.biggest_pot_won = st.biggest_pot_won.max(won_i);
+            }
+        }
+        if let Some((score, i, five)) = top {
+            if self.best_hand.as_ref().map_or(true, |b| score > b.score) {
+                self.best_hand = Some(BestHandRecord {
+                    player: self.players[i].name.clone(),
+                    hand: eval::describe(score),
+                    cards: cards_str(&five),
+                    hand_number: self.hand_number,
+                    score,
+                });
+            }
+            let winners: Vec<String> = (0..n).filter(|&j| won[j] > 0).map(|j| self.players[j].name.clone()).collect();
+            let best_desc = pots.first().and_then(|p| p.hand.clone());
+            self.record_pot(hand_total, winners, best_desc);
         }
 
         let mut shown = Vec::new();
@@ -1126,6 +1400,31 @@ impl GameEngine {
             p.bet = 0;
             p.all_in = false;
         }
+        let hand = self.hand_number;
+        let snapshot: Vec<(String, u64, bool, bool, bool, i64)> = self
+            .players
+            .iter()
+            .map(|p| (p.id.clone(), p.chips, p.dealt_in, p.vpip_hand, p.pfr_hand, p.chips as i64 - p.start_chips as i64))
+            .collect();
+        for p in &mut self.players {
+            if p.dealt_in {
+                p.last_delta = Some(p.chips as i64 - p.start_chips as i64);
+            }
+        }
+        for (id, chips, dealt, vpip, pfr, _) in snapshot {
+            let st = self.stat_mut(&id);
+            if dealt {
+                if vpip {
+                    st.vpip += 1;
+                }
+                if pfr {
+                    st.pfr += 1;
+                }
+            }
+            st.chips = chips;
+            st.peak_chips = st.peak_chips.max(chips);
+            st.chip_history.push(ChipPoint { hand, chips });
+        }
         let busted: Vec<String> = self
             .players
             .iter()
@@ -1140,6 +1439,13 @@ impl GameEngine {
     fn finish_game(&mut self) {
         self.phase = Phase::GameOver;
         self.current_id = None;
+        self.game_ended_ms = self.clock_ms;
+        let chips: Vec<(String, u64)> = self.players.iter().map(|p| (p.id.clone(), p.chips)).collect();
+        for (id, c) in chips {
+            if self.stats.iter().any(|s| s.id == id) {
+                self.stat_mut(&id).chips = c;
+            }
+        }
         let winner = self.players.iter().filter(|p| p.chips > 0).max_by_key(|p| p.chips);
         self.winner_id = winner.map(|p| p.id.clone());
         if let Some(w) = winner {
@@ -1154,6 +1460,39 @@ impl GameEngine {
             return Err("The current hand is not finished.".to_string());
         }
         self.start_hand()
+    }
+
+    /// Host ends the game now and shows the final stats. A hand in progress is
+    /// cancelled and everyone gets back what they put in.
+    pub fn end_game(&mut self, player_id: &str) -> Result<(), String> {
+        self.require_host(player_id)?;
+        match self.phase {
+            Phase::Betting => {
+                for p in &mut self.players {
+                    p.chips += p.committed;
+                    p.committed = 0;
+                    p.bet = 0;
+                    p.all_in = false;
+                    p.hole.clear();
+                }
+                self.community.clear();
+                let n = self.hand_number;
+                self.push_log(format!("Hand #{n} was cancelled; bets returned."));
+                // The cancelled hand doesn't count.
+                let dealt: Vec<String> = self.players.iter().filter(|p| p.dealt_in).map(|p| p.id.clone()).collect();
+                for id in dealt {
+                    let st = self.stat_mut(&id);
+                    st.hands_played = st.hands_played.saturating_sub(1);
+                }
+                self.hand_number = self.hand_number.saturating_sub(1);
+            }
+            Phase::HandComplete => {}
+            _ => return Err("There is no game in progress.".to_string()),
+        }
+        self.players.retain(|p| !p.left);
+        self.push_log("The host ended the game.".to_string());
+        self.finish_game();
+        Ok(())
     }
 
     // -----------------------------------------------------------------------
@@ -1188,6 +1527,7 @@ impl GameEngine {
                     has_cards: in_hand_phase && p.dealt_in && !p.folded && !p.hole.is_empty(),
                     cards: if visible { cards_str(&p.hole) } else { Vec::new() },
                     last_action: if in_hand_phase { p.last_action.clone() } else { None },
+                    last_delta: if self.phase == Phase::HandComplete { p.last_delta } else { None },
                 }
             })
             .collect();
@@ -1267,6 +1607,7 @@ impl GameEngine {
             last_result: self.last_result.clone(),
             log: self.log.clone(),
             winner_id: self.winner_id.clone(),
+            game_stats: if self.phase == Phase::GameOver { Some(self.game_stats()) } else { None },
         }
     }
 
@@ -1681,5 +2022,69 @@ mod tests {
         let back: GameEngine = serde_json::from_str(&json).unwrap();
         assert_eq!(back.current_id, g.current_id);
         assert_eq!(back.players.len(), 3);
+    }
+
+    #[test]
+    fn stats_track_wins_showdowns_and_history() {
+        let mut g = table(2);
+        g.start_game("p0").unwrap();
+        rig(&mut g, &[["As", "Ah"], ["Ks", "Kh"]], ["2d", "7c", "9h", "Jd", "3s"]);
+        act(&mut g, Action::Raise { to: 30 }); // dealer raises preflop
+        act(&mut g, Action::Call);
+        for _ in 0..6 {
+            act(&mut g, Action::Check);
+        }
+        assert_eq!(g.phase, Phase::HandComplete);
+        let s0 = g.stats.iter().find(|s| s.id == "p0").unwrap().clone();
+        let s1 = g.stats.iter().find(|s| s.id == "p1").unwrap().clone();
+        assert_eq!(s0.hands_played, 1);
+        assert_eq!(s0.hands_won, 1);
+        assert_eq!(s0.showdowns_won, 1);
+        assert_eq!(s1.showdowns, 1);
+        assert_eq!(s1.showdowns_won, 0);
+        assert_eq!(s0.biggest_pot_won, 60);
+        assert_eq!(s0.best_hand.as_deref(), Some("Pair of Aces"));
+        assert_eq!(s0.chip_history.last().unwrap().chips, 1030);
+        assert_eq!(s0.chip_history.first().unwrap().chips, 1000);
+        // Whoever was dealer raised (vpip + pfr); the BB called a raise (vpip only).
+        let dealer = g.dealer_id.clone().unwrap();
+        let sd = g.stats.iter().find(|s| s.id == dealer).unwrap();
+        assert_eq!((sd.vpip, sd.pfr), (1, 1));
+        assert_eq!(g.biggest_pot.as_ref().unwrap().amount, 60);
+        assert_eq!(g.best_hand.as_ref().unwrap().hand, "Pair of Aces");
+        let v = g.view_for_player("p0").unwrap();
+        assert_eq!(v.seats.iter().find(|s| s.id == "p0").unwrap().last_delta, Some(30));
+        assert!(v.game_stats.is_none());
+    }
+
+    #[test]
+    fn host_can_end_game_mid_hand_and_everyone_gets_stats() {
+        let mut g = table(3);
+        g.set_clock(1_000);
+        g.start_game("p0").unwrap();
+        while g.phase == Phase::Betting {
+            act(&mut g, Action::Fold);
+        }
+        g.next_hand("p0").unwrap();
+        act(&mut g, Action::Raise { to: 40 });
+        assert!(g.end_game("p1").is_err());
+        g.set_clock(61_000);
+        g.end_game("p0").unwrap();
+        assert_eq!(g.phase, Phase::GameOver);
+        assert_eq!(g.total_chips(), 3000);
+        let v = g.view_for_player("p2").unwrap();
+        let st = v.game_stats.expect("stats at game over");
+        assert_eq!(st.hands_played, 1);
+        assert_eq!(st.duration_ms, 60_000);
+        assert_eq!(st.players.len(), 3);
+        assert_eq!(st.players[0].rank, 1);
+        assert!(st.players.windows(2).all(|w| w[0].stats.chips >= w[1].stats.chips));
+        assert_eq!(st.players.iter().map(|r| r.net).sum::<i64>(), 0);
+        assert!(st.players.iter().all(|r| r.stats.hands_played == 1));
+        // Spectators see the stats too.
+        assert!(g.view_for_spectator().game_stats.is_some());
+        // JSON for the client flattens the stats into each row.
+        let json = serde_json::to_value(&st).unwrap();
+        assert!(json["players"][0]["hands_won"].is_number());
     }
 }

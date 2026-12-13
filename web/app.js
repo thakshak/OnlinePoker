@@ -421,7 +421,11 @@
       raiseForHand = handKey;
     }
     const wasMyTurn = currentView && currentView.your_turn;
+    // A resync that carries the version we already show changes nothing; skip the
+    // re-render so an open raise slider or the stats chart hover isn't reset.
+    const unchanged = currentView && currentView.state_version === view.state_version && currentView.room_code === view.room_code;
     currentView = view;
+    if (unchanged) return;
     if (view.your_turn && !wasMyTurn && document.visibilityState !== "visible") {
       document.title = "Your turn! - Hold'em";
     } else if (!view.your_turn) {
@@ -651,7 +655,10 @@
     if (me && me.away) html += `<button id="menu-back-btn" class="btn btn-gold" type="button">I'm back</button>`;
     else if (v.phase !== "lobby") html += `<button id="menu-away-btn" class="btn btn-secondary" type="button">Sit out (auto check/fold)</button>`;
     if (v.is_host) {
-      html += `<button id="menu-end-btn" class="btn btn-danger" type="button">End game, back to lobby</button>`;
+      if (v.phase === "betting" || v.phase === "hand_complete") {
+        html += `<button id="menu-finish-btn" class="btn btn-gold" type="button">End game &amp; show stats</button>`;
+      }
+      html += `<button id="menu-end-btn" class="btn btn-danger" type="button">Back to lobby (no stats)</button>`;
     } else {
       html += `<button id="menu-leave-btn" class="btn btn-danger" type="button">Leave table</button>`;
     }
@@ -673,6 +680,13 @@
     $("menu-away-btn")?.addEventListener("click", () => {
       sendCmd({ type: "set_away", away: true });
       $("menu-modal").classList.add("hidden");
+    });
+    $("menu-finish-btn")?.addEventListener("click", () => {
+      const midHand = v.phase === "betting";
+      if (window.confirm(midHand ? "End the game now? The current hand is cancelled and bets are returned." : "End the game and show the final stats?")) {
+        sendCmd({ type: "end_game" });
+        $("menu-modal").classList.add("hidden");
+      }
     });
     $("menu-end-btn")?.addEventListener("click", () => {
       if (window.confirm("End the game and return everyone to the lobby? Chip counts reset.")) {
@@ -722,6 +736,7 @@
     if (!currentView) return;
     const v = currentView;
     if (v.phase === "lobby") renderLobby(v);
+    else if (v.phase === "game_over" && v.game_stats) renderGameStats(v);
     else renderTable(v);
     if (!$("log-panel").classList.contains("hidden")) renderLog();
   }
@@ -919,6 +934,7 @@
               ${p.is_turn ? `<div class="timer"><div class="timer-bar" data-timer></div></div>` : ""}
             </div>
             <div class="seat-status">${escapeHtml(shown && v.phase === "hand_complete" ? shown.hand : status)}</div>
+            ${p.last_delta ? `<div class="delta ${p.last_delta > 0 ? "pos" : "neg"}">${p.last_delta > 0 ? "+" : "\u2212"}${chips(Math.abs(p.last_delta))}</div>` : ""}
             ${p.is_dealer ? `<div class="dealer-btn">D</div>` : ""}
           </div>
           ${p.bet > 0 ? `<div class="bet-chip" style="left:${betX}%;top:${betY}%"><span class="chip-icon"></span>${chips(p.bet)}</div>` : ""}`;
@@ -1056,6 +1072,277 @@
       if (raiseValue >= t.max_raise_to) sendCmd({ type: "act", action: { kind: "all_in" } });
       else sendCmd({ type: "act", action: { kind: "raise", to: raiseValue } });
     });
+  }
+
+
+  // ---------------------------------------------------------------------------
+  // End-of-game stats
+  // ---------------------------------------------------------------------------
+  // Categorical palette (validated for CVD separation and contrast on the dark felt panel).
+  const SERIES = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"];
+  const OTHER_COLOR = "#8a9a90";
+  const seriesColor = (order) => (order < SERIES.length ? SERIES[order] : OTHER_COLOR);
+
+  function fmtSigned(n) {
+    if (n === 0) return "0";
+    return `${n > 0 ? "+" : "\u2212"}${chips(Math.abs(n))}`;
+  }
+
+  function pct(a, b) {
+    return b ? `${Math.round((a / b) * 100)}%` : "\u2013";
+  }
+
+  function fmtDuration(ms) {
+    const m = Math.round(ms / 60000);
+    if (!ms || m < 1) return "under a minute";
+    if (m < 60) return `${m} min`;
+    return `${Math.floor(m / 60)} h ${m % 60} min`;
+  }
+
+  function miniCards(cards) {
+    return `<span class="mini-cards">${(cards || [])
+      .map((c) => {
+        const r = c[0] === "T" ? "10" : c[0];
+        const red = c[1] === "h" || c[1] === "d";
+        return `<span class="mini-card ${red ? "red" : ""}">${r}${SUITS[c[1]]}</span>`;
+      })
+      .join("")}</span>`;
+  }
+
+  function renderGameStats(v) {
+    const gs = v.game_stats;
+    const rows = gs.players;
+    const winner = rows[0];
+    const byWins = rows.slice().sort((a, b) => b.hands_won - a.hands_won)[0];
+    const meRow = rows.find((r) => r.id === v.you_id);
+
+    const tiles = [];
+    tiles.push(`
+      <div class="stat-tile">
+        <div class="tile-label">Winner</div>
+        <div class="tile-value">${escapeHtml(winner ? winner.name : "\u2013")}</div>
+        <div class="tile-sub">${winner ? `${chips(winner.chips)} chips (${fmtSigned(winner.net)})` : ""}</div>
+      </div>`);
+    if (gs.biggest_pot) {
+      tiles.push(`
+      <div class="stat-tile">
+        <div class="tile-label">Biggest pot</div>
+        <div class="tile-value">${chips(gs.biggest_pot.amount)}</div>
+        <div class="tile-sub">${escapeHtml(gs.biggest_pot.winners.join(" & "))}, hand #${gs.biggest_pot.hand_number}${gs.biggest_pot.hand ? ` \u00b7 ${escapeHtml(gs.biggest_pot.hand)}` : ""}</div>
+      </div>`);
+    }
+    if (gs.best_hand) {
+      tiles.push(`
+      <div class="stat-tile">
+        <div class="tile-label">Best hand shown</div>
+        <div class="tile-value small-value">${escapeHtml(gs.best_hand.hand)}</div>
+        <div class="tile-sub">${escapeHtml(gs.best_hand.player)}, hand #${gs.best_hand.hand_number} ${miniCards(gs.best_hand.cards)}</div>
+      </div>`);
+    }
+    if (byWins && byWins.hands_won > 0) {
+      tiles.push(`
+      <div class="stat-tile">
+        <div class="tile-label">Most hands won</div>
+        <div class="tile-value">${escapeHtml(byWins.name)}</div>
+        <div class="tile-sub">${byWins.hands_won} of ${byWins.hands_played} hands (${pct(byWins.hands_won, byWins.hands_played)})</div>
+      </div>`);
+    }
+
+    const tableRows = rows
+      .map(
+        (r) => `
+        <tr class="${r.id === v.you_id ? "me" : ""}">
+          <td class="num">${r.rank}</td>
+          <td class="who"><span class="swatch" style="background:${seriesColor(r.order)}"></span>${escapeHtml(r.name)}${r.id === v.you_id ? " (you)" : ""}${r.left ? ` <span class="muted">(left)</span>` : ""}</td>
+          <td class="num">${chips(r.chips)}</td>
+          <td class="num ${r.net > 0 ? "pos" : r.net < 0 ? "neg" : ""}">${fmtSigned(r.net)}</td>
+          <td class="num">${r.hands_won}/${r.hands_played}</td>
+          <td class="num">${r.showdowns_won}/${r.showdowns}</td>
+          <td class="num">${pct(r.vpip, r.hands_played)}</td>
+          <td class="num">${pct(r.pfr, r.hands_played)}</td>
+          <td class="num">${chips(r.biggest_pot_won)}</td>
+          <td class="num">${chips(r.peak_chips)}</td>
+          <td>${r.best_hand ? `${escapeHtml(r.best_hand)} ${miniCards(r.best_hand_cards)}` : `<span class="muted">\u2013</span>`}</td>
+          <td class="num">${r.rebuys || ""}</td>
+        </tr>`
+      )
+      .join("");
+
+    const youLine = meRow
+      ? `You finished <b>#${meRow.rank}</b> with ${chips(meRow.chips)} chips (${fmtSigned(meRow.net)}), won ${meRow.hands_won} of ${meRow.hands_played} hands.`
+      : "";
+
+    mainStage.innerHTML = `
+      <div class="stats-page">
+        <div class="card stats-hero">
+          <div class="trophy">\u{1F3C6}</div>
+          <h2>${escapeHtml(winner ? `${winner.name} wins the game!` : "Game over")}</h2>
+          <p class="muted">${gs.hands_played} hand${gs.hands_played === 1 ? "" : "s"} played \u00b7 ${fmtDuration(gs.duration_ms)} \u00b7 starting stack ${chips(gs.starting_stack)}</p>
+          ${youLine ? `<p>${youLine}</p>` : ""}
+        </div>
+        <div class="stat-tiles">${tiles.join("")}</div>
+        <div class="card">
+          <h3>Chip counts by hand</h3>
+          <div id="chip-chart" class="chip-chart"></div>
+          <div id="chip-legend" class="chart-legend"></div>
+        </div>
+        <div class="card">
+          <h3>Final standings</h3>
+          <div class="table-scroll">
+            <table class="stats-table">
+              <thead>
+                <tr>
+                  <th class="num">#</th><th>Player</th><th class="num">Chips</th><th class="num">Net</th>
+                  <th class="num" title="Hands won / hands played">Won</th>
+                  <th class="num" title="Showdowns won / showdowns reached">Showdowns</th>
+                  <th class="num" title="Voluntarily put chips in preflop">VPIP</th>
+                  <th class="num" title="Raised preflop">PFR</th>
+                  <th class="num">Biggest pot</th><th class="num">Peak</th><th>Best hand</th><th class="num">Rebuys</th>
+                </tr>
+              </thead>
+              <tbody>${tableRows}</tbody>
+            </table>
+          </div>
+          <p class="muted small">Net counts rebuys: chips minus the starting stack times (1 + rebuys). VPIP: share of hands where the player called or raised before the flop. PFR: share of hands where they raised before the flop.</p>
+        </div>
+        <div class="stats-actions">
+          ${
+            isSpectator
+              ? ""
+              : v.is_host
+              ? `<button id="new-game-btn" class="btn btn-gold btn-lg" type="button">New game</button>`
+              : `<p class="muted">Waiting for the host to start a new game.</p>`
+          }
+        </div>
+      </div>`;
+
+    $("new-game-btn")?.addEventListener("click", () => sendCmd({ type: "reset_game" }));
+    drawChipChart(gs);
+  }
+
+  function drawChipChart(gs) {
+    const host = $("chip-chart");
+    const legend = $("chip-legend");
+    if (!host) return;
+    const series = gs.players
+      .slice()
+      .sort((a, b) => a.order - b.order)
+      .map((r) => ({ id: r.id, name: r.name, color: seriesColor(r.order), pts: r.chip_history }));
+    const maxHand = Math.max(1, ...series.flatMap((s) => s.pts.map((p) => p.hand)));
+    const maxChips = Math.max(gs.starting_stack, ...series.flatMap((s) => s.pts.map((p) => p.chips)));
+    if (gs.hands_played < 1) {
+      host.innerHTML = `<p class="muted">No hands were played.</p>`;
+      return;
+    }
+
+    // Size the drawing to the container so text stays 12px on phones too.
+    const W = Math.max(300, Math.round(host.clientWidth || 820));
+    const H = W < 600 ? 230 : 300;
+    const m = { l: 56, r: series.length <= 4 ? 96 : 16, t: 12, b: 32 };
+    const x = (h) => m.l + (h / maxHand) * (W - m.l - m.r);
+    const y = (c) => m.t + (1 - c / maxChips) * (H - m.t - m.b);
+
+    // "Nice" y ticks.
+    const step = (() => {
+      const raw = maxChips / 4;
+      const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+      return [1, 2, 2.5, 5, 10].map((k) => k * mag).find((s) => s >= raw);
+    })();
+    let grid = "";
+    for (let c = 0; c <= maxChips + 1e-9; c += step) {
+      grid += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(c)}" y2="${y(c)}" class="grid"/><text x="${m.l - 8}" y="${y(c) + 4}" class="tick" text-anchor="end">${chips(c)}</text>`;
+    }
+    const xStep = Math.max(1, Math.ceil(maxHand / (W < 600 ? 5 : 10)));
+    for (let h = 0; h <= maxHand; h += xStep) {
+      grid += `<text x="${x(h)}" y="${H - m.b + 18}" class="tick" text-anchor="middle">${h}</text>`;
+    }
+    grid += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(gs.starting_stack)}" y2="${y(gs.starting_stack)}" class="ref"/>`;
+
+    const lines = series
+      .map((s) => {
+        if (!s.pts.length) return "";
+        const d = s.pts.map((p, i) => `${i ? "L" : "M"}${x(p.hand).toFixed(1)},${y(p.chips).toFixed(1)}`).join(" ");
+        const last = s.pts[s.pts.length - 1];
+        return `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+          <circle cx="${x(last.hand)}" cy="${y(last.chips)}" r="4" fill="${s.color}" stroke="var(--panel)" stroke-width="2"/>`;
+      })
+      .join("");
+
+    // Direct end labels (up to 4 players), nudged apart so equal stacks don't overlap.
+    let labels = "";
+    if (series.length <= 4) {
+      const ends = series
+        .filter((s) => s.pts.length)
+        .map((s) => {
+          const last = s.pts[s.pts.length - 1];
+          return { name: s.name, x: x(last.hand) + 8, y: y(last.chips) + 4 };
+        })
+        .sort((a, b) => a.y - b.y);
+      for (let i = 1; i < ends.length; i++) ends[i].y = Math.max(ends[i].y, ends[i - 1].y + 15);
+      const overflow = ends.length ? ends[ends.length - 1].y - (H - m.b + 4) : 0;
+      if (overflow > 0) for (const e of ends) e.y -= overflow;
+      labels = ends.map((e) => `<text x="${e.x}" y="${e.y}" class="end-label">${escapeHtml(e.name)}</text>`).join("");
+    }
+
+    host.innerHTML = `
+      <svg viewBox="0 0 ${W} ${H}" class="chart-svg" role="img" aria-label="Chip count of each player after every hand">
+        ${grid}
+        ${lines}
+        ${labels}
+        <line id="chart-cross" class="crosshair hidden" y1="${m.t}" y2="${H - m.b}"/>
+        <g id="chart-dots"></g>
+        <rect id="chart-hit" x="${m.l}" y="${m.t}" width="${W - m.l - m.r}" height="${H - m.t - m.b}" fill="transparent"/>
+        <text x="${(W + m.l - m.r) / 2}" y="${H - 2}" class="tick" text-anchor="middle">Hand</text>
+      </svg>
+      <div id="chart-tip" class="chart-tip hidden"></div>`;
+
+    legend.innerHTML =
+      series.length >= 2
+        ? series.map((s) => `<span class="legend-item"><span class="swatch" style="background:${s.color}"></span>${escapeHtml(s.name)}</span>`).join("") +
+          `<span class="legend-item"><span class="ref-swatch"></span>Starting stack</span>`
+        : "";
+
+    // Crosshair + tooltip: chip counts of every player after the hovered hand.
+    const svg = host.querySelector("svg");
+    const hit = $("chart-hit");
+    const cross = $("chart-cross");
+    const dots = $("chart-dots");
+    const tip = $("chart-tip");
+    const valueAt = (s, h) => {
+      let v = null;
+      for (const p of s.pts) if (p.hand <= h) v = p.chips;
+      return v;
+    };
+    const move = (ev) => {
+      const pt = svg.createSVGPoint();
+      const src = ev.touches ? ev.touches[0] : ev;
+      pt.x = src.clientX;
+      pt.y = src.clientY;
+      const loc = pt.matrixTransform(svg.getScreenCTM().inverse());
+      const h = Math.max(0, Math.min(maxHand, Math.round(((loc.x - m.l) / (W - m.l - m.r)) * maxHand)));
+      cross.setAttribute("x1", x(h));
+      cross.setAttribute("x2", x(h));
+      cross.classList.remove("hidden");
+      const vals = series.map((s) => ({ s, v: valueAt(s, h) })).filter((o) => o.v != null).sort((a, b) => b.v - a.v);
+      dots.innerHTML = vals.map((o) => `<circle cx="${x(h)}" cy="${y(o.v)}" r="5" fill="${o.s.color}" stroke="var(--panel)" stroke-width="2"/>`).join("");
+      tip.innerHTML =
+        `<div class="tip-head">${h === 0 ? "Start" : `After hand ${h}`}</div>` +
+        vals.map((o) => `<div class="tip-row"><span class="swatch" style="background:${o.s.color}"></span><span class="tip-name">${escapeHtml(o.s.name)}</span><span class="tip-val">${chips(o.v)}</span></div>`).join("");
+      tip.classList.remove("hidden");
+      const box = host.getBoundingClientRect();
+      const px = ((x(h) / W) * box.width);
+      tip.style.left = `${px > box.width / 2 ? px - tip.offsetWidth - 12 : px + 12}px`;
+      tip.style.top = "8px";
+    };
+    const leave = () => {
+      cross.classList.add("hidden");
+      dots.innerHTML = "";
+      tip.classList.add("hidden");
+    };
+    hit.addEventListener("mousemove", move);
+    hit.addEventListener("touchmove", move, { passive: true });
+    hit.addEventListener("mouseleave", leave);
+    hit.addEventListener("touchend", leave);
   }
 
   // Animate turn timers and the auto-deal countdown without re-rendering.

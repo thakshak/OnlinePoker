@@ -29,6 +29,7 @@ enum WasmCommand {
     NextHand,
     Rebuy,
     SetAway { away: bool },
+    EndGame,
     ResetGame,
 }
 
@@ -137,6 +138,7 @@ pub unsafe extern "C" fn wasm_dispatch(
             WasmCommand::NextHand => engine.next_hand(&player_id),
             WasmCommand::Rebuy => engine.rebuy(&player_id),
             WasmCommand::SetAway { away } => engine.set_away(&player_id, away),
+            WasmCommand::EndGame => engine.end_game(&player_id),
             WasmCommand::ResetGame => engine.reset_game(&player_id),
         };
         match res {
