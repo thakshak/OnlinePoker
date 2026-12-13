@@ -432,3 +432,6 @@ input:focus { outline: 2px solid var(--gold); outline-offset: 1px; }
 .win-cards { margin-top: 10px; }
 .win-cards .mini-card { font-size: 1rem; padding: 1px 5px; }
 @keyframes win-pop { from { transform: scale(0.7); opacity: 0; } to { transform: none; opacity: 1; } }
+.win-actions { margin-top: 14px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.win-actions .btn-gold { min-width: 180px; font-size: 1.05rem; }
+.win-card { cursor: default; }

@@ -141,6 +141,9 @@ pub struct Player {
     /// Chip change in the last finished hand.
     #[serde(default)]
     pub last_delta: Option<i64>,
+    /// Ran out of time this hand; auto-acts for the rest of the hand only.
+    #[serde(default)]
+    pub timed_out: bool,
     #[serde(default)]
     vpip_hand: bool,
     #[serde(default)]
@@ -169,6 +172,7 @@ impl Player {
             rebuys: 0,
             start_chips: 0,
             last_delta: None,
+            timed_out: false,
             vpip_hand: false,
             pfr_hand: false,
         }
@@ -837,6 +841,9 @@ impl GameEngine {
             p.start_chips = p.chips;
             p.vpip_hand = false;
             p.pfr_hand = false;
+            // A timeout only covers the hand it happened in; nothing plays itself
+            // in the next hand (players can still choose "Sit out").
+            p.timed_out = false;
         }
         let dealt: Vec<String> = self.players.iter().filter(|p| p.dealt_in).map(|p| p.id.clone()).collect();
         for id in dealt {
@@ -926,7 +933,7 @@ impl GameEngine {
                         self.turn_started_ms = self.clock_ms;
                     }
                     let p = &self.players[i];
-                    if p.away || p.left {
+                    if p.away || p.left || p.timed_out {
                         let auto = if p.bet >= self.current_bet { Action::Check } else { Action::Fold };
                         self.apply_action(i, auto, true);
                         continue;
@@ -947,6 +954,7 @@ impl GameEngine {
         let i = self.idx(player_id).ok_or("Player not found.")?;
         self.validate(i, action)?;
         self.players[i].away = false;
+        self.players[i].timed_out = false;
         self.apply_action(i, action, false);
         self.progress();
         Ok(())
@@ -967,7 +975,7 @@ impl GameEngine {
         }
         let i = self.idx(&cur).ok_or("noop")?;
         let name = self.players[i].name.clone();
-        self.players[i].away = true;
+        self.players[i].timed_out = true;
         self.push_log(format!("{name} ran out of time."));
         let auto = if self.players[i].bet >= self.current_bet { Action::Check } else { Action::Fold };
         self.apply_action(i, auto, true);
@@ -1516,7 +1524,7 @@ impl GameEngine {
                     in_hand: p.dealt_in && in_hand_phase,
                     folded: p.folded,
                     all_in: p.all_in,
-                    away: p.away,
+                    away: p.away || (p.timed_out && self.phase == Phase::Betting),
                     busted: self.phase != Phase::Lobby && p.chips == 0 && !p.active(),
                     is_host: self.is_host(&p.id),
                     is_you,
@@ -1920,8 +1928,27 @@ mod tests {
         g.check_timeout("p0").unwrap();
         let i = g.idx(&first).unwrap();
         assert!(g.players[i].folded);
-        assert!(g.players[i].away);
+        assert!(g.players[i].timed_out);
         assert_ne!(g.current_id.as_deref(), Some(first.as_str()));
+        // Finish the hand: nothing happens on its own between hands.
+        while g.phase == Phase::Betting {
+            act(&mut g, Action::Fold);
+        }
+        assert_eq!(g.phase, Phase::HandComplete);
+        g.set_clock(999_999);
+        assert!(g.check_timeout("p0").is_err());
+        assert_eq!(g.phase, Phase::HandComplete);
+        // Next hand: the timed-out player is dealt in and gets a normal turn.
+        g.next_hand("p0").unwrap();
+        assert!(!g.players[i].timed_out);
+        while g.current_id.as_deref() != Some(first.as_str()) && g.phase == Phase::Betting {
+            let c = cur(&g);
+            let a = if g.players[g.idx(&c).unwrap()].bet >= g.current_bet { Action::Check } else { Action::Call };
+            g.act(&c, a).unwrap();
+        }
+        if g.phase == Phase::Betting {
+            assert_eq!(g.current_id.as_deref(), Some(first.as_str()), "timed-out player must get to act");
+        }
     }
 
     #[test]

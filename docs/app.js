@@ -79,12 +79,9 @@
   let heartbeatTimer = null;
   let guestSyncTimer = null;
   let hostTickTimer = null;
-  let autoDealTimer = null;
-  let autoDealAt = 0;
   let lastSyncAt = 0;
   const guestTransports = new Map(); // playerId -> "bc" | "mqtt"
 
-  const AUTO_DEAL_MS = 7000;
   const MQTT_BROKER_URL = "wss://broker.emqx.io:8084/mqtt";
   const TOPIC_ROOT = "onlinepoker/holdem";
 
@@ -240,7 +237,6 @@
       }
     }
     publishSpectator();
-    scheduleAutoDeal();
   }
 
   function handleHostCommand(senderId, cmd) {
@@ -305,27 +301,6 @@
       guestTransports.set(msg.from, transport);
       handleHostCommand(msg.from, msg);
     }
-  }
-
-  // Host-only: auto-deal the next hand a few seconds after a hand ends.
-  function scheduleAutoDeal() {
-    if (!isHostNode || !currentView) return;
-    if (currentView.phase !== "hand_complete") {
-      clearTimeout(autoDealTimer);
-      autoDealTimer = null;
-      autoDealAt = 0;
-      return;
-    }
-    if (autoDealTimer) return;
-    const hand = currentView.hand_number;
-    autoDealAt = Date.now() + AUTO_DEAL_MS;
-    autoDealTimer = setTimeout(() => {
-      autoDealTimer = null;
-      autoDealAt = 0;
-      if (currentView && currentView.phase === "hand_complete" && currentView.hand_number === hand) {
-        handleHostCommand(playerId, { type: "next_hand" });
-      }
-    }, AUTO_DEAL_MS);
   }
 
   async function startAsHost(code, restoreSnapshot = null) {
@@ -442,9 +417,7 @@
   // Hand winner popup
   // ---------------------------------------------------------------------------
   let lastPopupHand = null;
-  let winPopupTimer = null;
   const winPopup = $("win-popup");
-  winPopup.addEventListener("click", () => winPopup.classList.add("hidden"));
 
   // "Straight, Nine high" -> "a Straight (Nine high)"; "Pair of Kings" -> "a Pair of Kings".
   function handPhrase(desc) {
@@ -457,7 +430,12 @@
 
   function maybeShowWinPopup(view) {
     const r = view.last_result;
-    if (view.phase !== "hand_complete" || !r || !r.pots.length) return;
+    // The popup stays up for the whole pause between hands and goes away when
+    // the host deals the next one.
+    if (view.phase !== "hand_complete" || !r || !r.pots.length) {
+      winPopup.classList.add("hidden");
+      return;
+    }
     if (lastPopupHand === `${view.room_code}#${r.hand_number}`) return;
     lastPopupHand = `${view.room_code}#${r.hand_number}`;
 
@@ -490,10 +468,18 @@
           .slice(1)
           .map((l) => `<div class="win-sub">${escapeHtml(l.who)} ${escapeHtml(l.text)}</div>`)
           .join("")}
+        <div class="win-actions">
+          ${
+            view.is_host
+              ? `<button id="popup-next-btn" class="btn btn-gold" type="button">Next hand</button>`
+              : `<div class="win-sub">Waiting for the host to deal the next hand.</div>`
+          }
+          <button id="popup-hide-btn" class="btn btn-ghost btn-sm" type="button">View table</button>
+        </div>
       </div>`;
     winPopup.classList.remove("hidden");
-    clearTimeout(winPopupTimer);
-    winPopupTimer = setTimeout(() => winPopup.classList.add("hidden"), 4500);
+    $("popup-next-btn")?.addEventListener("click", () => sendCmd({ type: "next_hand" }));
+    $("popup-hide-btn").addEventListener("click", () => winPopup.classList.add("hidden"));
   }
 
   function sendCmd(cmd) {
@@ -538,8 +524,6 @@
 
   function resetToRoomGate(notice) {
     clearTimeout(guestJoinTimer);
-    clearTimeout(autoDealTimer);
-    autoDealTimer = null;
     clearInterval(guestSyncTimer);
     clearInterval(heartbeatTimer);
     clearInterval(hostTickTimer);
@@ -1053,8 +1037,8 @@
 
     if (v.phase === "hand_complete") {
       const deal = v.is_host
-        ? `<button id="deal-btn" class="btn btn-green" type="button">Deal next hand <span id="deal-count"></span></button>`
-        : `<span class="muted">Next hand starting soon...</span>`;
+        ? `<button id="deal-btn" class="btn btn-gold" type="button">Next hand</button>`
+        : `<span class="muted">Waiting for the host to deal the next hand.</span>`;
       return `<div class="action-msg">${yourHand}${extra}${deal}</div>`;
     }
 
@@ -1426,8 +1410,6 @@
         bar.parentElement.classList.add("hidden");
       }
     }
-    const count = $("deal-count");
-    if (count) count.textContent = autoDealAt ? `(${Math.max(0, Math.ceil((autoDealAt - Date.now()) / 1000))})` : "";
   }
   setInterval(updateTimers, 250);
 
